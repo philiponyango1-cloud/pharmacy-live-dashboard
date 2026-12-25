@@ -217,7 +217,7 @@
       <h3>
         <span id="feed-title">Live POS Sales Stream (Kshs)</span>
         <span class="tab-group">
-          <button id="tab-pos" class="tab-btn active" onclick="switchFeedTab('pos')">POS Sales</button>
+                       <button id="tab-pos" class="tab-btn active" onclick="switchFeedTab('pos')">POS Sales</button>
           <button id="tab-dispatch" class="tab-btn" onclick="switchFeedTab('dispatch')">Dispatch Log</button>
         </span>
       </h3>
@@ -226,259 +226,196 @@
     </div>
   </div>
 
-  <!-- Bottom POS per Branch & Threshold Table -->
   <div class="card table-card">
     <h3>Point of Sales per Branch (Kshs) &amp; Drug Thresholds</h3>
     <table>
       <thead>
-        <tr>
-          <th>Branch</th>
-          <th>POS Sales (Kshs)</th>
-          <th>Amoxicillin 500mg</th>
-          <th>Artemether/Lum.</th>
-          <th>Expiry</th>
-        </tr>
+        <tr><th>Branch</th><th>POS Sales (Kshs)</th><th>Amoxicillin 500mg</th><th>Artemether/Lum.</th><th>Expiry</th></tr>
       </thead>
       <tbody id="branch-table"></tbody>
     </table>
   </div>
 
 <script>
-  const REORDER_THRESHOLD = 10;
-  const MAX_CAPACITY = 45;
+const LIMIT = 10, CAP = 45;
+const branches = [
+  { id: "Branch 1 — CBD", short: "CBD", sales: 142500, tx: 58, amox: 42, al: 35, exp: 24 },
+  { id: "Branch 2 — Westgate", short: "Westgate", sales: 118400, tx: 46, amox: 9, al: 28, exp: 45 },
+  { id: "Branch 3 — Kilimani", short: "Kilimani", sales: 129200, tx: 51, amox: 29, al: 8, exp: 19 }
+];
+const drugs = [
+  { name: "Amoxicillin 500mg", price: 450, key: "amox" },
+  { name: "Artemether/Lumefantrine", price: 650, key: "al" },
+  { name: "Paracetamol 500mg", price: 150, key: null },
+  { name: "Cetirizine 10mg", price: 250, key: null },
+  { name: "Omeprazole 20mg", price: 500, key: null }
+];
+const methods = ["M-Pesa", "Cash", "Insurance", "Card"];
+const dispatchLogs = [{ id: "DSP-104", route: "CBD ➔ Kilimani", drug: "Paracetamol 500mg", qty: 15, time: "17:42:10", status: "DELIVERED" }];
+let alerts = [], dspId = 105, running = true;
 
-  const branches = [
-    { id: "Branch 1 — CBD", short: "CBD", sales: 142500, tx: 58, amox: 42, al: 35, expDays: 24 },
-    { id: "Branch 2 — Westgate", short: "Westgate", sales: 118400, tx: 46, amox: 9, al: 28, expDays: 45 },
-    { id: "Branch 3 — Kilimani", short: "Kilimani", sales: 129200, tx: 51, amox: 29, al: 8, expDays: 19 }
-  ];
+const linePlugin = {
+  id: "thresholdLine",
+  afterDatasetsDraw(c) {
+    const { ctx, chartArea: { left, right }, scales: { y } } = c;
+    const yPos = y.getPixelForValue(LIMIT);
+    ctx.save(); ctx.beginPath(); ctx.setLineDash([5, 4]); ctx.lineWidth = 2; ctx.strokeStyle = "#ef4444";
+    ctx.moveTo(left, yPos); ctx.lineTo(right, yPos); ctx.stroke();
+    ctx.fillStyle = "#fca5a5"; ctx.font = "bold 10px sans-serif"; ctx.textAlign = "right";
+    ctx.fillText("Reorder Limit (10)", right - 4, yPos - 4); ctx.restore();
+  }
+};
 
-  const drugs = [
-    { name: "Amoxicillin 500mg", price: 450, key: "amox" },
-    { name: "Artemether/Lumefantrine", price: 650, key: "al" },
-    { name: "Paracetamol 500mg", price: 150, key: null },
-    { name: "Cetirizine 10mg", price: 250, key: null },
-    { name: "Omeprazole 20mg", price: 500, key: null }
-  ];
-  const methods = ["M-Pesa", "Cash", "Insurance", "Card"];
-  let currentAlerts = [];
-  let activeFeedTab = "pos";
-
-  const dispatchLogs = [
-    { id: "DSP-104", route: "CBD ➔ Kilimani", drug: "Paracetamol 500mg", qty: 15, time: "17:42:10", status: "DELIVERED" }
-  ];
-  let dispatchCounter = 105;
-
-  const thresholdLinePlugin = {
-    id: "thresholdLine",
-    afterDatasetsDraw(chart) {
-      const { ctx, chartArea: { left, right }, scales: { y } } = chart;
-      const yPos = y.getPixelForValue(REORDER_THRESHOLD);
-      ctx.save();
-      ctx.beginPath();
-      ctx.setLineDash([5, 4]);
-      ctx.lineWidth = 2;
-      ctx.strokeStyle = "#ef4444";
-      ctx.moveTo(left, yPos);
-      ctx.lineTo(right, yPos);
-      ctx.stroke();
-
-      ctx.fillStyle = "#fca5a5";
-      ctx.font = "bold 10px system-ui, sans-serif";
-      ctx.textAlign = "right";
-      ctx.fillText("Reorder Limit (10)", right - 4, yPos - 4);
-      ctx.restore();
+const chart = new Chart(document.getElementById("stockChart").getContext("2d"), {
+  type: "bar",
+  data: {
+    labels: branches.map(b => b.short),
+    datasets: [
+      { label: "Amoxicillin 500mg", data: branches.map(b => b.amox), backgroundColor: ["#38bdf8", "#ef4444", "#38bdf8"], borderRadius: 4 },
+      { label: "Artemether/Lum.", data: branches.map(b => b.al), backgroundColor: ["#34d399", "#34d399", "#ef4444"], borderRadius: 4 }
+    ]
+  },
+  options: {
+    responsive: true, maintainAspectRatio: false, animation: { duration: 250 },
+    plugins: { legend: { labels: { color: "#cbd5e1", boxWidth: 10, font: { size: 10 } } } },
+    scales: {
+      y: { min: 0, max: CAP, ticks: { color: "#94a3b8", stepSize: 10, font: { size: 10 } }, grid: { color: "#334155" } },
+      x: { ticks: { color: "#cbd5e1", font: { size: 10 } }, grid: { display: false } }
     }
-  };
+  },
+  plugins: [linePlugin]
+});
 
-  const ctx = document.getElementById("stockChart").getContext("2d");
-  const stockChart = new Chart(ctx, {
-    type: "bar",
-    data: {
-      labels: branches.map(b => b.short),
-      datasets: [
-        {
-          label: "Amoxicillin 500mg",
-          data: branches.map(b => b.amox),
-          backgroundColor: branches.map(b => b.amox <= REORDER_THRESHOLD ? "#ef4444" : "#38bdf8"),
-          borderRadius: 4
-        },
-        {
-          label: "Artemether/Lumefantrine",
-          data: branches.map(b => b.al),
-          backgroundColor: branches.map(b => b.al <= REORDER_THRESHOLD ? "#ef4444" : "#34d399"),
-          borderRadius: 4
-        }
-      ]
-    },
-    options: {
-      responsive: true,
-      maintainAspectRatio: false,
-      animation: { duration: 250 },
-      plugins: {
-        legend: { labels: { color: "#cbd5e1", boxWidth: 10, font: { size: 10 } } }
-      },
-      scales: {
-        y: { min: 0, max: MAX_CAPACITY, ticks: { color: "#94a3b8", stepSize: 10, font: { size: 10 } }, grid: { color: "#334155" } },
-        x: { ticks: { color: "#cbd5e1", font: { size: 10 } }, grid: { display: false } }
-      }
-    },
-    plugins: [thresholdLinePlugin]
-  });
+function switchFeedTab(t) {
+  document.getElementById("tab-pos").classList.toggle("active", t === "pos");
+  document.getElementById("tab-dispatch").classList.toggle("active", t === "dispatch");
+  document.getElementById("tx-feed").style.display = t === "pos" ? "block" : "none";
+  document.getElementById("dispatch-feed").style.display = t === "dispatch" ? "block" : "none";
+  document.getElementById("feed-title").textContent = t === "pos" ? "Live POS Sales Stream (Kshs)" : "Drug Transfers & Dispatch Log";
+}
 
-  function switchFeedTab(tab) {
-    activeFeedTab = tab;
-    document.getElementById("tab-pos").classList.toggle("active", tab === "pos");
-    document.getElementById("tab-dispatch").classList.toggle("active", tab === "dispatch");
-    document.getElementById("tx-feed").style.display = tab === "pos" ? "block" : "none";
-    document.getElementById("dispatch-feed").style.display = tab === "dispatch" ? "block" : "none";
-    document.getElementById("feed-title").textContent =
-      tab === "pos" ? "Live POS Sales Stream (Kshs)" : "Drug Transfers & Dispatch Log";
-  }
+function toggleRestockMenu(e) {
+  e.stopPropagation();
+  const open = document.getElementById("restock-menu").classList.toggle("open");
+  document.getElementById("restock-caret").textContent = open ? "▴" : "▾";
+}
+document.addEventListener("click", () => {
+  document.getElementById("restock-menu").classList.remove("open");
+  document.getElementById("restock-caret").textContent = "▾";
+});
 
-  function toggleRestockMenu(event) {
-    event.stopPropagation();
-    const menu = document.getElementById("restock-menu");
-    const caret = document.getElementById("restock-caret");
-    const isOpen = menu.classList.toggle("open");
-    caret.textContent = isOpen ? "▴" : "▾";
-  }
+function executeBranchTransfer(from, to, key, label) {
+  const d = branches.find(b => b.short === from), r = branches.find(b => b.short === to);
+  if (!d || !r || d[key] < 15) return;
+  d[key] -= 15; r[key] += 15;
+  const entry = { id: `DSP-${dspId++}`, route: `${d.short} ➔ ${r.short}`, drug: label, qty: 15, time: new Date().toLocaleTimeString([], { hour12: false }), status: "IN TRANSIT" };
+  dispatchLogs.unshift(entry); switchFeedTab("dispatch"); render();
+  setTimeout(() => { entry.status = "DELIVERED"; renderDispatch(); }, 5000);
+}
 
-  document.addEventListener("click", () => {
-    document.getElementById("restock-menu").classList.remove("open");
-    document.getElementById("restock-caret").textContent = "▾";
-  });
+function executeSupplierRestock(to, key, label) {
+  const r = branches.find(b => b.short === to);
+  if (!r) return;
+  r[key] = Math.min(CAP, r[key] + 30);
+  dispatchLogs.unshift({ id: `RST-${dspId++}`, route: `Distributor ➔ ${r.short}`, drug: label, qty: 30, time: new Date().toLocaleTimeString([], { hour12: false }), status: "DELIVERED" });
+  switchFeedTab("dispatch"); render();
+}
 
-  function executeBranchTransfer(donorShort, receiverShort, drugKey, drugLabel) {
-    const donor = branches.find(b => b.short === donorShort);
-    const receiver = branches.find(b => b.short === receiverShort);
-    if (!donor || !receiver || donor[drugKey] < 15) return;
+function renderDispatch() {
+  const transit = dispatchLogs.filter(d => d.status === "IN TRANSIT").length;
+  document.getElementById("kpi-transfers").textContent = `${dispatchLogs.length} (${transit} Transit)`;
+  document.getElementById("dispatch-feed").innerHTML = dispatchLogs.map(d =>
+    `<div class="feed-item">[${d.time}] <strong>${d.id}</strong> | <strong>${d.qty}x ${d.drug}</strong> (${d.route}) — <span class="${d.status === 'IN TRANSIT' ? 'status-transit' : 'status-delivered'}">${d.status}</span></div>`
+  ).join("");
+}
 
-    const transferQty = 15;
-    donor[drugKey] -= transferQty;
-    receiver[drugKey] += transferQty;
-
-    const id = `DSP-${dispatchCounter++}`;
-    const timeStr = new Date().toLocaleTimeString([], { hour12: false });
-    const entry = {
-      id,
-      route: `${donor.short} ➔ ${receiver.short}`,
-      drug: drugLabel,
-      qty: transferQty,
-      time: timeStr,
-      status: "IN TRANSIT"
-    };
-    dispatchLogs.unshift(entry);
-    switchFeedTab("dispatch");
-    renderDashboard();
-
-    setTimeout(() => {
-      entry.status = "DELIVERED";
-      renderDispatchFeed();
-    }, 5000);
-  }
-
-  function executeSupplierRestock(receiverShort, drugKey, drugLabel) {
-    const receiver = branches.find(b => b.short === receiverShort);
-    if (!receiver) return;
-
-    const restockQty = 30;
-    receiver[drugKey] = Math.min(MAX_CAPACITY, receiver[drugKey] + restockQty);
-
-    const id = `RST-${dispatchCounter++}`;
-    const timeStr = new Date().toLocaleTimeString([], { hour12: false });
-    const entry = {
-      id,
-      route: `Distributor ➔ ${receiver.short}`,
-      drug: drugLabel,
-      qty: restockQty,
-      time: timeStr,
-      status: "DELIVERED"
-    };
-    dispatchLogs.unshift(entry);
-    switchFeedTab("dispatch");
-    renderDashboard();
-  }
-
-  function renderDispatchFeed() {
-    const inTransitCount = dispatchLogs.filter(d => d.status === "IN TRANSIT").length;
-    document.getElementById("kpi-transfers").textContent = `${dispatchLogs.length} (${inTransitCount} Transit)`;
-
-    const container = document.getElementById("dispatch-feed");
-    container.innerHTML = dispatchLogs.map(d => `
-      <div class="feed-item">
-        [${d.time}] <strong>${d.id}</strong> | <strong>${d.qty}x ${d.drug}</strong> (${d.route}) —
-        <span class="${d.status === 'IN TRANSIT' ? 'status-transit' : 'status-delivered'}">${d.status}</span>
-      </div>
-    `).join("");
-  }
-
-  function updateRestockDropdown() {
-    currentAlerts = [];
-    const trackedDrugs = [
-      { key: "amox", label: "Amoxicillin 500mg" },
-      { key: "al", label: "Artemether/Lumefantrine" }
-    ];
-
-    branches.forEach(branch => {
-      trackedDrugs.forEach(drug => {
-        const qty = branch[drug.key];
-        if (qty <= REORDER_THRESHOLD) {
-          const donor = branches.find(b => b.id !== branch.id && b[drug.key] > 20);
-          const actionType = donor ? "Sister-Branch Dispatch" : "Distributor Restock";
-          const actionDetail = donor
-            ? `Dispatch 15 packs from ${donor.short} (${donor[drug.key]} in stock)`
-            : "Restock 30 packs from Distributor";
-
-          const btnHtml = donor
-            ? `<button class="dispatch-btn" onclick="executeBranchTransfer('${donor.short}','${branch.short}','${drug.key}','${drug.label}')">Dispatch 15 ➔</button>`
-            : `<button class="supplier-btn" onclick="executeSupplierRestock('${branch.short}','${drug.key}','${drug.label}')">Restock 30 ➔</button>`;
-
-          currentAlerts.push({
-            branch: branch.id,
-            branchShort: branch.short,
-            drug: drug.label,
-            remainingPacks: qty,
-            actionType,
-            actionDetail,
-            donorShort: donor ? donor.short : null,
-            html: `
-              <div class="restock-item">
-                <div>
-                  <span class="drug-tag">${drug.label}</span> at <strong>${branch.short}</strong> (<span class="alert">${qty} packs left</span>)<br/>
-                  <span style="color:${donor ? '#6ee7b7' : '#fcd34d'};">${actionDetail}</span>
-                </div>
-                ${btnHtml}
-              </div>
-            `
-          });
-        }
+function updateRestock() {
+  alerts = [];
+  const tracked = [{ key: "amox", label: "Amoxicillin 500mg" }, { key: "al", label: "Artemether/Lumefantrine" }];
+  branches.forEach(b => tracked.forEach(dr => {
+    const q = b[dr.key];
+    if (q <= LIMIT) {
+      const donor = branches.find(x => x.id !== b.id && x[dr.key] > 20);
+      const act = donor ? `Dispatch 15 packs from ${donor.short} (${donor[dr.key]} in stock)` : "Restock 30 packs from Distributor";
+      const btn = donor
+        ? `<button class="dispatch-btn" onclick="executeBranchTransfer('${donor.short}','${b.short}','${dr.key}','${dr.label}')">Dispatch 15 ➔</button>`
+        : `<button class="supplier-btn" onclick="executeSupplierRestock('${b.short}','${dr.key}','${dr.label}')">Restock 30 ➔</button>`;
+      alerts.push({
+        branch: b.id, short: b.short, drug: dr.label, packs: q, type: donor ? "Sister-Branch Dispatch" : "Distributor Restock", act, donor: donor ? donor.short : null,
+        html: `<div class="restock-item"><div><span class="drug-tag">${dr.label}</span> at <strong>${b.short}</strong> (<span class="alert">${q} packs left</span>)<br/><span style="color:${donor ? '#6ee7b7' : '#fcd34d'};">${act}</span></div>${btn}</div>`
       });
-    });
+    }
+  }));
+  const badge = document.getElementById("restock-badge"), tBtn = document.getElementById("restock-toggle"), strip = document.getElementById("drug-alert-strip");
+  badge.textContent = alerts.length;
+  document.getElementById("export-csv-btn").disabled = alerts.length === 0;
+  if (alerts.length) {
+    badge.classList.remove("zero"); tBtn.classList.add("has-alerts");
+    document.getElementById("restock-list").innerHTML = alerts.map(a => a.html).join("");
+    strip.classList.remove("healthy"); document.getElementById("strip-label").textContent = `DUE (${alerts.length})`;
+    document.getElementById("strip-text").textContent = alerts.map(a => `${a.drug} [${a.short}: ${a.packs}p ➔ ${a.donor ? 'Dispatch from ' + a.donor : 'Restock 30'}]`).join(" • ");
+  } else {
+    badge.classList.add("zero"); tBtn.classList.remove("has-alerts");
+    document.getElementById("restock-list").innerHTML = `<span style="color:#6ee7b7;font-size:0.78rem;font-weight:600;">✓ All drugs across CBD, Westgate &amp; Kilimani are normal (&gt;10 packs).</span>`;
+    strip.classList.add("healthy"); document.getElementById("strip-label").textContent = "STOCK NORMAL";
+    document.getElementById("strip-text").textContent = "All drugs (Amoxicillin 500mg & Artemether/Lumefantrine) are above the 10-pack threshold.";
+  }
+}
 
-    const badge = document.getElementById("restock-badge");
-    const toggleBtn = document.getElementById("restock-toggle");
-    const list = document.getElementById("restock-list");
-    const csvBtn = document.getElementById("export-csv-btn");
-    const strip = document.getElementById("drug-alert-strip");
-    const stripLabel = document.getElementById("strip-label");
-    const stripText = document.getElementById("strip-text");
+function exportRestockCSV() {
+  if (!alerts.length) return;
+  const ts = new Date().toISOString();
+  const rows = [["Timestamp,Drug,Branch,Packs,Threshold,Type,Instruction"], ...alerts.map(a => `"${ts}","${a.drug}","${a.branch}",${a.packs},${LIMIT},"${a.type}","${a.act}"`)];
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([rows.join("\n")], { type: "text/csv" }));
+  a.download = `pharmacy_restock_${ts.slice(0, 10)}.csv`; a.click();
+}
 
-    badge.textContent = currentAlerts.length;
-    csvBtn.disabled = currentAlerts.length === 0;
+function meter(q, col) {
+  const pct = Math.min(100, Math.round((q / CAP) * 100));
+  return `<span class="${q <= LIMIT ? 'alert' : ''}">${q}p ${q <= LIMIT ? '⚠' : ''}</span><div class="meter-wrap"><div class="meter-tick"></div><div class="meter-fill" style="width:${pct}%;background:${q <= LIMIT ? '#ef4444' : col};"></div></div>`;
+}
 
-    if (currentAlerts.length > 0) {
-      badge.classList.remove("zero");
-      toggleBtn.classList.add("has-alerts");
-      list.innerHTML = currentAlerts.map(a => a.html).join("");
+function render() {
+  document.getElementById("kpi-sales").textContent = `Kshs ${branches.reduce((s, b) => s + b.sales, 0).toLocaleString()}`;
+  document.getElementById("kpi-tx").textContent = branches.reduce((s, b) => s + b.tx, 0).toLocaleString();
+  document.getElementById("kpi-low").textContent = branches.reduce((s, b) => s + (b.amox <= LIMIT ? 1 : 0) + (b.al <= LIMIT ? 1 : 0), 0);
+  document.getElementById("branch-table").innerHTML = branches.map(b =>
+    `<tr><td><strong>${b.short}</strong></td><td><strong>${b.sales.toLocaleString()}</strong><span class="pos-sub">${b.tx} receipts</span></td><td>${meter(b.amox, "#38bdf8")}</td><td>${meter(b.al, "#34d399")}</td><td class="${b.exp <= 30 ? 'alert' : ''}">${b.exp}d</td></tr>`
+  ).join("");
+  chart.data.datasets[0].data = branches.map(b => b.amox);
+  chart.data.datasets[0].backgroundColor = branches.map(b => b.amox <= LIMIT ? "#ef4444" : "#38bdf8");
+  chart.data.datasets[1].data = branches.map(b => b.al);
+  chart.data.datasets[1].backgroundColor = branches.map(b => b.al <= LIMIT ? "#ef4444" : "#34d399");
+  chart.update();
+  renderDispatch();
+  updateRestock();
+}
 
-      strip.classList.remove("healthy");
-      stripLabel.textContent = `DUE (${currentAlerts.length})`;
-      stripText.textContent = currentAlerts
-        .map(a => `${a.drug} [${a.branchShort}: ${a.remainingPacks}p ➔ ${a.donorShort ? 'Dispatch from ' + a.donorShort : 'Restock 30'}]`)
-        .join("  •  ");
-    } else {
-      badge.classList.add("zero");
-      toggleBtn.classList.remove("has-alerts");
-      list.innerHTML = `<span style="color:#6ee7b7;font-size:0.78rem;font-weight:600;">✓ All drugs across CBD, Westgate &amp; Kilimani are normal (&gt;10 packs).</span>`;
+function tick() {
+  const b = branches[Math.floor(Math.random() * branches.length)];
+    const d = drugs[Math.floor(Math.random() * drugs.length)];
+  const q = Math.floor(Math.random() * 3) + 1, amt = d.price * q;
+  b.sales += amt; b.tx += 1;
+  if (d.key) b[d.key] = Math.max(1, b[d.key] - q);
+  const feed = document.getElementById("tx-feed"), row = document.createElement("div");
+  row.className = "feed-item";
+  row.textContent = `[${new Date().toLocaleTimeString([], { hour12: false })}] ${b.short} | ${q}x ${d.name} | Kshs ${amt} (${methods[Math.floor(Math.random() * 4)]})`;
+  feed.prepend(row);
+  if (feed.children.length > 20) feed.removeChild(feed.lastChild);
+  render();
+}
 
+let timer = setInterval(tick, 1000);
+function toggleStream() {
+  running = !running;
+  document.getElementById("toggle-btn").textContent = running ? "Pause" : "Live";
+  document.getElementById("status-text").textContent = running ? "LIVE" : "PAUSED";
+  document.getElementById("live-dot").style.background = running ? "#34d399" : "#f59e0b";
+  if (running) timer = setInterval(tick, 1000); else clearInterval(timer);
+}
+render();
+</script>
+</body>
+</html>
+ 
