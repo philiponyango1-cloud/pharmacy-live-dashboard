@@ -1,0 +1,484 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Live 3-Branch Pharmacy POS &amp; Drug Dispatch Dashboard</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      background: #0f172a;
+      color: #f8fafc;
+      margin: 0;
+      padding: 8px;
+      height: 100dvh;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+      position: relative;
+    }
+    .header h1 { margin: 0; font-size: 0.94rem; line-height: 1.2; }
+    .header small { display: none; }
+    .controls { display: flex; align-items: center; gap: 5px; }
+    .badge { background: #065f46; color: #6ee7b7; padding: 3px 7px; border-radius: 999px; font-size: 0.68rem; font-weight: 600; display: inline-flex; align-items: center; gap: 4px; }
+    .dot { width: 6px; height: 6px; background: #34d399; border-radius: 50%; animation: pulse 1s infinite; }
+    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
+    button { background: #334155; color: #fff; border: 1px solid #475569; padding: 4px 8px; border-radius: 6px; cursor: pointer; font-size: 0.72rem; font-weight: 600; }
+    button:hover { background: #475569; }
+
+    /* Restock & Dispatch Dropdown */
+    .restock-wrapper { position: relative; }
+    .restock-btn { background: #1e293b; border: 1px solid #475569; color: #e2e8f0; display: inline-flex; align-items: center; gap: 4px; }
+    .restock-btn.has-alerts { background: #450a0a; border-color: #ef4444; color: #fecaca; }
+    .restock-pill { background: #ef4444; color: #fff; padding: 1px 6px; border-radius: 999px; font-size: 0.66rem; }
+    .restock-pill.zero { background: #334155; color: #94a3b8; }
+    .restock-dropdown {
+      display: none;
+      position: fixed;
+      left: 8px;
+      right: 8px;
+      top: 42px;
+      background: #1e293b;
+      border: 1px solid #ef4444;
+      border-radius: 10px;
+      padding: 10px 12px;
+      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.85);
+      z-index: 100;
+    }
+    .restock-dropdown.open { display: block; }
+    .restock-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+    .restock-header h4 { margin: 0; font-size: 0.74rem; color: #fca5a5; text-transform: uppercase; }
+    .csv-btn { background: #059669; border-color: #10b981; color: #fff; padding: 4px 8px; font-size: 0.68rem; }
+    .csv-btn:disabled { background: #334155; border-color: #475569; color: #64748b; cursor: not-allowed; }
+    .restock-item { padding: 6px 0; border-bottom: 1px solid #334155; font-size: 0.74rem; line-height: 1.35; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .restock-item:last-child { border-bottom: none; }
+    .drug-tag { display: inline-block; background: #7f1d1d; color: #fecaca; border: 1px solid #ef4444; padding: 1px 6px; border-radius: 4px; font-weight: 700; font-size: 0.72rem; }
+    .dispatch-btn { background: #0284c7; border-color: #38bdf8; color: #fff; padding: 5px 8px; font-size: 0.68rem; white-space: nowrap; flex-shrink: 0; }
+    .dispatch-btn:hover { background: #0369a1; }
+    .supplier-btn { background: #d97706; border-color: #fbbf24; color: #fff; padding: 5px 8px; font-size: 0.68rem; white-space: nowrap; flex-shrink: 0; }
+    .supplier-btn:hover { background: #b45309; }
+
+    /* Live Drug Alert Strip */
+    .drug-alert-strip {
+      background: #450a0a;
+      border: 1px solid #ef4444;
+      border-radius: 6px;
+      padding: 5px 8px;
+      font-size: 0.7rem;
+      color: #fecaca;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      overflow: hidden;
+      cursor: pointer;
+    }
+    .drug-alert-strip.healthy {
+      background: #064e3b;
+      border-color: #10b981;
+      color: #a7f3d0;
+    }
+    .strip-label {
+      background: #ef4444;
+      color: #fff;
+      font-weight: 700;
+      padding: 1px 5px;
+      border-radius: 4px;
+      font-size: 0.64rem;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .drug-alert-strip.healthy .strip-label { background: #059669; }
+    .strip-text {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      font-weight: 600;
+    }
+
+    /* 2x2 KPI Grid */
+    .grid-4 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; flex-shrink: 0; }
+    .card {
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 8px;
+      padding: 6px 9px;
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+    .card h3 { margin: 0 0 3px; font-size: 0.63rem; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.03em; display: flex; justify-content: space-between; align-items: center; }
+    .card .val { font-size: 1.02rem; font-weight: 700; }
+
+    /* Middle Stock Threshold Chart + Tabbed Feed */
+    .grid-2 { display: grid; grid-template-columns: 1fr; gap: 6px; flex: 1; min-height: 0; }
+    .chart-box { height: 114px; flex-shrink: 0; }
+    .chart-box canvas { max-height: 86px !important; }
+    .feed-box { flex: 1; min-height: 0; overflow: hidden; }
+    .tab-group { display: inline-flex; gap: 4px; }
+    .tab-btn { background: #0f172a; border: 1px solid #334155; color: #94a3b8; padding: 2px 6px; font-size: 0.62rem; border-radius: 4px; }
+    .tab-btn.active { background: #38bdf8; color: #0f172a; border-color: #38bdf8; font-weight: 700; }
+    .feed { flex: 1; overflow-y: auto; font-family: monospace; font-size: 0.68rem; }
+    .feed-item { padding: 3px 0; border-bottom: 1px solid #334155; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .status-transit { color: #fbbf24; font-weight: 700; }
+    .status-delivered { color: #34d399; font-weight: 700; }
+
+    /* Bottom POS per Branch & Threshold Table */
+    .table-card { flex-shrink: 0; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.68rem; }
+    th, td { text-align: left; padding: 3px 4px; border-bottom: 1px solid #334155; }
+    .pos-sub { display: block; font-size: 0.6rem; color: #94a3b8; font-weight: 400; }
+    .alert { color: #fca5a5; font-weight: 700; }
+    .meter-wrap { position: relative; width: 100%; height: 4px; background: #0f172a; border-radius: 3px; margin-top: 2px; }
+    .meter-fill { height: 100%; border-radius: 3px; transition: width 0.25s ease; }
+    .meter-tick { position: absolute; left: 22.2%; top: -2px; bottom: -2px; width: 2px; background: #ef4444; z-index: 2; }
+
+    @media (min-width: 768px) {
+      body { padding: 18px; gap: 12px; }
+      .header h1 { font-size: 1.35rem; }
+      .header small { display: block; color: #94a3b8; }
+      .grid-4 { grid-template-columns: repeat(4, 1fr); gap: 12px; }
+      .grid-2 { grid-template-columns: 1fr 1fr; gap: 12px; }
+      .chart-box { height: auto; }
+      .chart-box canvas { max-height: 210px !important; }
+      .card { padding: 12px; }
+      .card .val { font-size: 1.45rem; }
+      table, .feed, .drug-alert-strip { font-size: 0.84rem; }
+      .restock-dropdown { position: absolute; left: auto; right: 0; top: calc(100% + 8px); width: 500px; }
+    }
+  </style>
+</head>
+<body>
+
+  <div class="header">
+    <div>
+      <h1>Town Pharmacy Network — Live POS</h1>
+      <small>CBD, Westgate &amp; Kilimani Point of Sales (Kshs), Drug Thresholds &amp; Instant Dispatch (1s Sync)</small>
+    </div>
+
+    <div class="controls">
+      <div class="restock-wrapper">
+        <button id="restock-toggle" class="restock-btn" onclick="toggleRestockMenu(event)">
+          <span>Restock</span>
+          <span id="restock-badge" class="restock-pill zero">0</span>
+          <span id="restock-caret">▾</span>
+        </button>
+        <div id="restock-menu" class="restock-dropdown" onclick="event.stopPropagation()">
+          <div class="restock-header">
+            <h4>Drugs Due for Dispatch / Restock (&le;10)</h4>
+            <button id="export-csv-btn" class="csv-btn" onclick="exportRestockCSV()">⬇ Export CSV</button>
+          </div>
+          <div id="restock-list">
+            <span style="color:#94a3b8;font-size:0.78rem;">All drugs across branches are normal (&gt;10 packs).</span>
+          </div>
+        </div>
+      </div>
+
+      <span class="badge"><span class="dot" id="live-dot"></span><span id="status-text">LIVE</span></span>
+      <button id="toggle-btn" onclick="toggleStream()">Pause</button>
+    </div>
+  </div>
+
+  <!-- Explicit Drug Restock / Dispatch Banner -->
+  <div id="drug-alert-strip" class="drug-alert-strip" onclick="toggleRestockMenu(event)">
+    <span class="strip-label" id="strip-label">DRUGS DUE</span>
+    <span class="strip-text" id="strip-text">Checking branch drug thresholds...</span>
+  </div>
+
+  <!-- Top 2x2 KPI Cards -->
+  <div class="grid-4">
+    <div class="card"><h3>Total POS Sales (3 Branches)</h3><div class="val" id="kpi-sales">Kshs 0</div></div>
+    <div class="card"><h3>Total POS Receipts</h3><div class="val" id="kpi-tx" style="color:#38bdf8;">0</div></div>
+    <div class="card"><h3>Drugs Below Limit (&le;10)</h3><div class="val alert" id="kpi-low">0</div></div>
+    <div class="card"><h3>Active Dispatches</h3><div class="val" id="kpi-transfers" style="color:#34d399;">0</div></div>
+  </div>
+
+  <!-- Middle Stock Threshold Chart + Tabbed Feed -->
+  <div class="grid-2">
+    <div class="card chart-box">
+      <h3>
+        <span>Drug Stock vs. Reorder Line</span>
+        <span style="color:#ef4444;font-weight:700;">--- 10-Pack Limit</span>
+      </h3>
+      <canvas id="stockChart"></canvas>
+    </div>
+
+    <div class="card feed-box">
+      <h3>
+        <span id="feed-title">Live POS Sales Stream (Kshs)</span>
+        <span class="tab-group">
+          <button id="tab-pos" class="tab-btn active" onclick="switchFeedTab('pos')">POS Sales</button>
+          <button id="tab-dispatch" class="tab-btn" onclick="switchFeedTab('dispatch')">Dispatch Log</button>
+        </span>
+      </h3>
+      <div class="feed" id="tx-feed"></div>
+      <div class="feed" id="dispatch-feed" style="display:none;"></div>
+    </div>
+  </div>
+
+  <!-- Bottom POS per Branch & Threshold Table -->
+  <div class="card table-card">
+    <h3>Point of Sales per Branch (Kshs) &amp; Drug Thresholds</h3>
+    <table>
+      <thead>
+        <tr>
+          <th>Branch</th>
+          <th>POS Sales (Kshs)</th>
+          <th>Amoxicillin 500mg</th>
+          <th>Artemether/Lum.</th>
+          <th>Expiry</th>
+        </tr>
+      </thead>
+      <tbody id="branch-table"></tbody>
+    </table>
+  </div>
+
+<script>
+  const REORDER_THRESHOLD = 10;
+  const MAX_CAPACITY = 45;
+
+  const branches = [
+    { id: "Branch 1 — CBD", short: "CBD", sales: 142500, tx: 58, amox: 42, al: 35, expDays: 24 },
+    { id: "Branch 2 — Westgate", short: "Westgate", sales: 118400, tx: 46, amox: 9, al: 28, expDays: 45 },
+    { id: "Branch 3 — Kilimani", short: "Kilimani", sales: 129200, tx: 51, amox: 29, al: 8, expDays: 19 }
+  ];
+
+  const drugs = [
+    { name: "Amoxicillin 500mg", price: 450, key: "amox" },
+    { name: "Artemether/Lumefantrine", price: 650, key: "al" },
+    { name: "Paracetamol 500mg", price: 150, key: null },
+    { name: "Cetirizine 10mg", price: 250, key: null },
+    { name: "Omeprazole 20mg", price: 500, key: null }
+  ];
+  const methods = ["M-Pesa", "Cash", "Insurance", "Card"];
+  let currentAlerts = [];
+  let activeFeedTab = "pos";
+
+  const dispatchLogs = [
+    { id: "DSP-104", route: "CBD ➔ Kilimani", drug: "Paracetamol 500mg", qty: 15, time: "17:42:10", status: "DELIVERED" }
+  ];
+  let dispatchCounter = 105;
+
+  const thresholdLinePlugin = {
+    id: "thresholdLine",
+    afterDatasetsDraw(chart) {
+      const { ctx, chartArea: { left, right }, scales: { y } } = chart;
+      const yPos = y.getPixelForValue(REORDER_THRESHOLD);
+      ctx.save();
+      ctx.beginPath();
+      ctx.setLineDash([5, 4]);
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = "#ef4444";
+      ctx.moveTo(left, yPos);
+      ctx.lineTo(right, yPos);
+      ctx.stroke();
+
+      ctx.fillStyle = "#fca5a5";
+      ctx.font = "bold 10px system-ui, sans-serif";
+      ctx.textAlign = "right";
+      ctx.fillText("Reorder Limit (10)", right - 4, yPos - 4);
+      ctx.restore();
+    }
+  };
+
+  const ctx = document.getElementById("stockChart").getContext("2d");
+  const stockChart = new Chart(ctx, {
+    type: "bar",
+    data: {
+      labels: branches.map(b => b.short),
+      datasets: [
+        {
+          label: "Amoxicillin 500mg",
+          data: branches.map(b => b.amox),
+          backgroundColor: branches.map(b => b.amox <= REORDER_THRESHOLD ? "#ef4444" : "#38bdf8"),
+          borderRadius: 4
+        },
+        {
+          label: "Artemether/Lumefantrine",
+          data: branches.map(b => b.al),
+          backgroundColor: branches.map(b => b.al <= REORDER_THRESHOLD ? "#ef4444" : "#34d399"),
+          borderRadius: 4
+        }
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      animation: { duration: 250 },
+      plugins: {
+        legend: { labels: { color: "#cbd5e1", boxWidth: 10, font: { size: 10 } } }
+      },
+      scales: {
+        y: { min: 0, max: MAX_CAPACITY, ticks: { color: "#94a3b8", stepSize: 10, font: { size: 10 } }, grid: { color: "#334155" } },
+        x: { ticks: { color: "#cbd5e1", font: { size: 10 } }, grid: { display: false } }
+      }
+    },
+    plugins: [thresholdLinePlugin]
+  });
+
+  function switchFeedTab(tab) {
+    activeFeedTab = tab;
+    document.getElementById("tab-pos").classList.toggle("active", tab === "pos");
+    document.getElementById("tab-dispatch").classList.toggle("active", tab === "dispatch");
+    document.getElementById("tx-feed").style.display = tab === "pos" ? "block" : "none";
+    document.getElementById("dispatch-feed").style.display = tab === "dispatch" ? "block" : "none";
+    document.getElementById("feed-title").textContent =
+      tab === "pos" ? "Live POS Sales Stream (Kshs)" : "Drug Transfers & Dispatch Log";
+  }
+
+  function toggleRestockMenu(event) {
+    event.stopPropagation();
+    const menu = document.getElementById("restock-menu");
+    const caret = document.getElementById("restock-caret");
+    const isOpen = menu.classList.toggle("open");
+    caret.textContent = isOpen ? "▴" : "▾";
+  }
+
+  document.addEventListener("click", () => {
+    document.getElementById("restock-menu").classList.remove("open");
+    document.getElementById("restock-caret").textContent = "▾";
+  });
+
+  function executeBranchTransfer(donorShort, receiverShort, drugKey, drugLabel) {
+    const donor = branches.find(b => b.short === donorShort);
+    const receiver = branches.find(b => b.short === receiverShort);
+    if (!donor || !receiver || donor[drugKey] < 15) return;
+
+    const transferQty = 15;
+    donor[drugKey] -= transferQty;
+    receiver[drugKey] += transferQty;
+
+    const id = `DSP-${dispatchCounter++}`;
+    const timeStr = new Date().toLocaleTimeString([], { hour12: false });
+    const entry = {
+      id,
+      route: `${donor.short} ➔ ${receiver.short}`,
+      drug: drugLabel,
+      qty: transferQty,
+      time: timeStr,
+      status: "IN TRANSIT"
+    };
+    dispatchLogs.unshift(entry);
+    switchFeedTab("dispatch");
+    renderDashboard();
+
+    setTimeout(() => {
+      entry.status = "DELIVERED";
+      renderDispatchFeed();
+    }, 5000);
+  }
+
+  function executeSupplierRestock(receiverShort, drugKey, drugLabel) {
+    const receiver = branches.find(b => b.short === receiverShort);
+    if (!receiver) return;
+
+    const restockQty = 30;
+    receiver[drugKey] = Math.min(MAX_CAPACITY, receiver[drugKey] + restockQty);
+
+    const id = `RST-${dispatchCounter++}`;
+    const timeStr = new Date().toLocaleTimeString([], { hour12: false });
+    const entry = {
+      id,
+      route: `Distributor ➔ ${receiver.short}`,
+      drug: drugLabel,
+      qty: restockQty,
+      time: timeStr,
+      status: "DELIVERED"
+    };
+    dispatchLogs.unshift(entry);
+    switchFeedTab("dispatch");
+    renderDashboard();
+  }
+
+  function renderDispatchFeed() {
+    const inTransitCount = dispatchLogs.filter(d => d.status === "IN TRANSIT").length;
+    document.getElementById("kpi-transfers").textContent = `${dispatchLogs.length} (${inTransitCount} Transit)`;
+
+    const container = document.getElementById("dispatch-feed");
+    container.innerHTML = dispatchLogs.map(d => `
+      <div class="feed-item">
+        [${d.time}] <strong>${d.id}</strong> | <strong>${d.qty}x ${d.drug}</strong> (${d.route}) —
+        <span class="${d.status === 'IN TRANSIT' ? 'status-transit' : 'status-delivered'}">${d.status}</span>
+      </div>
+    `).join("");
+  }
+
+  function updateRestockDropdown() {
+    currentAlerts = [];
+    const trackedDrugs = [
+      { key: "amox", label: "Amoxicillin 500mg" },
+      { key: "al", label: "Artemether/Lumefantrine" }
+    ];
+
+    branches.forEach(branch => {
+      trackedDrugs.forEach(drug => {
+        const qty = branch[drug.key];
+        if (qty <= REORDER_THRESHOLD) {
+          const donor = branches.find(b => b.id !== branch.id && b[drug.key] > 20);
+          const actionType = donor ? "Sister-Branch Dispatch" : "Distributor Restock";
+          const actionDetail = donor
+            ? `Dispatch 15 packs from ${donor.short} (${donor[drug.key]} in stock)`
+            : "Restock 30 packs from Distributor";
+
+          const btnHtml = donor
+            ? `<button class="dispatch-btn" onclick="executeBranchTransfer('${donor.short}','${branch.short}','${drug.key}','${drug.label}')">Dispatch 15 ➔</button>`
+            : `<button class="supplier-btn" onclick="executeSupplierRestock('${branch.short}','${drug.key}','${drug.label}')">Restock 30 ➔</button>`;
+
+          currentAlerts.push({
+            branch: branch.id,
+            branchShort: branch.short,
+            drug: drug.label,
+            remainingPacks: qty,
+            actionType,
+            actionDetail,
+            donorShort: donor ? donor.short : null,
+            html: `
+              <div class="restock-item">
+                <div>
+                  <span class="drug-tag">${drug.label}</span> at <strong>${branch.short}</strong> (<span class="alert">${qty} packs left</span>)<br/>
+                  <span style="color:${donor ? '#6ee7b7' : '#fcd34d'};">${actionDetail}</span>
+                </div>
+                ${btnHtml}
+              </div>
+            `
+          });
+        }
+      });
+    });
+
+    const badge = document.getElementById("restock-badge");
+    const toggleBtn = document.getElementById("restock-toggle");
+    const list = document.getElementById("restock-list");
+    const csvBtn = document.getElementById("export-csv-btn");
+    const strip = document.getElementById("drug-alert-strip");
+    const stripLabel = document.getElementById("strip-label");
+    const stripText = document.getElementById("strip-text");
+
+    badge.textContent = currentAlerts.length;
+    csvBtn.disabled = currentAlerts.length === 0;
+
+    if (currentAlerts.length > 0) {
+      badge.classList.remove("zero");
+      toggleBtn.classList.add("has-alerts");
+      list.innerHTML = currentAlerts.map(a => a.html).join("");
+
+      strip.classList.remove("healthy");
+      stripLabel.textContent = `DUE (${currentAlerts.length})`;
+      stripText.textContent = currentAlerts
+        .map(a => `${a.drug} [${a.branchShort}: ${a.remainingPacks}p ➔ ${a.donorShort ? 'Dispatch from ' + a.donorShort : 'Restock 30'}]`)
+        .join("  •  ");
+    } else {
+      badge.classList.add("zero");
+      toggleBtn.classList.remove("has-alerts");
+      list.innerHTML = `<span style="color:#6ee7b7;font-size:0.78rem;font-weight:600;">✓ All drugs across CBD, Westgate &amp; Kilimani are normal (&gt;10 packs).</span>`;
+
